@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>SJJ TO DO PHONE VER.</title>
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body style="margin: 0; padding: 0; background-color: #0F172A; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const getTodayString = () => {
+      const d = new Date();
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
+    };
+
+    function App() {
+      const [user, setUser] = useState(() => {
+        const savedUser = localStorage.getItem('sjj_phone_user');
+        return savedUser ? JSON.parse(savedUser) : null;
+      });
+
+      const [isSignUp, setIsSignUp] = useState(false);
+      const [authForm, setAuthForm] = useState({ name: '', email: '', password: '' });
+      const [authError, setAuthError] = useState('');
+
+      const todayStr = getTodayString();
+      const [selectedDate, setSelectedDate] = useState(todayStr); // 현재 선택된 날짜
+
+      const [todos, setTodos] = useState([]);
+      const [history, setHistory] = useState({});
+      const [itemHistory, setItemHistory] = useState({});
+      const [newTodo, setNewTodo] = useState('');
+
+      // 유저 세션 및 초기화
+      useEffect(() => {
+        if (user) {
+          localStorage.setItem('sjj_phone_user', JSON.stringify(user));
+          
+          const savedHistory = JSON.parse(localStorage.getItem(`sjj_phone_history_${user.email}`) || '{}');
+          const savedItemHistory = JSON.parse(localStorage.getItem(`sjj_phone_item_history_${user.email}`) || '{}');
+
+          setHistory(savedHistory);
+          setItemHistory(savedItemHistory);
+        } else {
+          localStorage.removeItem('sjj_phone_user');
+          setTodos([]);
+          setHistory({});
+          setItemHistory({});
+        }
+      }, [user]);
+
+      // 선택된 날짜가 변경될 때 해당 날짜의 Todo 불러오기
+      useEffect(() => {
+        if (user) {
+          const savedDateTodos = localStorage.getItem(`sjj_phone_todos_${user.email}_${selectedDate}`);
+          setTodos(savedDateTodos ? JSON.parse(savedDateTodos) : []);
+        }
+      }, [selectedDate, user]);
+
+      // Todo 변경 시 선택된 날짜 데이터 및 성과 기록 동기화
+      useEffect(() => {
+        if (user) {
+          localStorage.setItem(`sjj_phone_todos_${user.email}_${selectedDate}`, JSON.stringify(todos));
+
+          const completedCount = todos.filter((t) => t.completed).length;
+          const currentPercent = todos.length === 0 ? 0 : Math.round((completedCount / todos.length) * 100);
+
+          const updatedHistory = { ...history, [selectedDate]: currentPercent };
+          setHistory(updatedHistory);
+          localStorage.setItem(`sjj_phone_history_${user.email}`, JSON.stringify(updatedHistory));
+
+          const dateItemsObj = {};
+          todos.forEach(t => {
+            dateItemsObj[t.text.trim()] = t.completed;
+          });
+
+          const updatedItemHistory = { ...itemHistory, [selectedDate]: dateItemsObj };
+          setItemHistory(updatedItemHistory);
+          localStorage.setItem(`sjj_phone_item_history_${user.email}`, JSON.stringify(updatedItemHistory));
+        }
+      }, [todos, user, selectedDate]);
+
+      const handleAuth = (e) => {
+        e.preventDefault();
+        setAuthError('');
+        const users = JSON.parse(localStorage.getItem('sjj_phone_users') || '[]');
+
+        if (isSignUp) {
+          if (!authForm.name || !authForm.email || !authForm.password) {
+            setAuthError('모든 항목을 입력해 주세요.');
+            return;
+          }
+          if (users.find((u) => u.email === authForm.email)) {
+            setAuthError('이미 가입된 이메일입니다.');
+            return;
+          }
+          const newUser = { name: authForm.name, email: authForm.email, password: authForm.password };
+          users.push(newUser);
+          localStorage.setItem('sjj_phone_users', JSON.stringify(users));
+          setUser({ name: newUser.name, email: newUser.email });
+          setAuthForm({ name: '', email: '', password: '' });
+        } else {
+          const existingUser = users.find(
+            (u) => u.email === authForm.email && u.password === authForm.password
+          );
+          if (existingUser) {
+            setUser({ name: existingUser.name, email: existingUser.email });
+            setAuthForm({ name: '', email: '', password: '' });
+          } else {
+            setAuthError('이메일 또는 비밀번호가 올바르지 않습니다.');
+          }
+        }
+      };
+
+      const handleLogout = () => setUser(null);
+
+      const addTodo = (e) => {
+        e.preventDefault();
+        if (!newTodo.trim()) return;
+        const item = { id: Date.now(), text: newTodo.trim(), completed: false };
+        setTodos([item, ...todos]);
+        setNewTodo('');
+      };
+
+      const toggleTodo = (id) => {
+        setTodos(todos.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)));
+      };
+
+      const deleteTodo = (id) => {
+        setTodos(todos.filter((t) => t.id !== id));
+      };
+
+      const completedCount = todos.filter((t) => t.completed).length;
+      const progressPercent = todos.length === 0 ? 0 : Math.round((completedCount / todos.length) * 100);
+
+      const getLast7Days = () => {
+        const list = [];
+        for (let i = 6; i >= 0; i--) {
+          const d = new Date();
+          d.setDate(d.getDate() - i);
+          const yyyy = d.getFullYear();
+          const mm = String(d.getMonth() + 1).padStart(2, '0');
+          const dd = String(d.getDate()).padStart(2, '0');
+          const dateKey = `${yyyy}-${mm}-${dd}`;
+          const label = `${d.getMonth() + 1}/${d.getDate()}`;
+          list.push({ dateKey, label, isToday: i === 0 });
+        }
+        return list;
+      };
+
+      const getRepeatedStats = () => {
+        const allItemNames = new Set();
+        Object.values(itemHistory).forEach(dayObj => {
+          Object.keys(dayObj).forEach(name => allItemNames.add(name));
+        });
+        todos.forEach(t => allItemNames.add(t.text.trim()));
+
+        const stats = [];
+
+        allItemNames.forEach(name => {
+          let count7 = 0;
+          let count28 = 0;
+
+          for (let i = 0; i < 28; i++) {
+            const d = new Date();
+            d.setDate(d.getDate() - i);
+            const yyyy = d.getFullYear();
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            const key = `${yyyy}-${mm}-${dd}`;
+
+            if (itemHistory[key] && itemHistory[key][name] === true) {
+              if (i < 7) count7++;
+              count28++;
+            }
+          }
+
+          const rate1W = Math.round((count7 / 7) * 100);
+          const rate4W = Math.round((count28 / 28) * 100);
+
+          if (count28 > 0 || todos.some(t => t.text.trim() === name)) {
+            stats.push({ name, rate1W, rate4W, count7, count28 });
+          }
+        });
+
+        return stats;
+      };
+
+      if (!user) {
+        return (
+          <div style={styles.authContainer}>
+            <div style={styles.authCard}>
+              <div style={styles.appBadge}>MOBILE</div>
+              <h1 style={styles.appTitle}>SJJ TO DO<br/>PHONE VER.</h1>
+              <p style={styles.authSubTitle}>{isSignUp ? '계정 만들기' : '로그인'}</p>
+              {authError && <p style={styles.errorText}>{authError}</p>}
+              <form onSubmit={handleAuth} style={styles.form}>
+                {isSignUp && (
+                  <input
+                    type="text"
+                    placeholder="이름"
+                    value={authForm.name}
+                    onChange={(e) => setAuthForm({ ...authForm, name: e.target.value })}
+                    style={styles.mobileInput}
+                  />
+                )}
+                <input
+                  type="email"
+                  placeholder="이메일 주소"
+                  value={authForm.email}
+                  onChange={(e) => setAuthForm({ ...authForm, email: e.target.value })}
+                  style={styles.mobileInput}
+                />
+                <input
+                  type="password"
+                  placeholder="비밀번호"
+                  value={authForm.password}
+                  onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
+                  style={styles.mobileInput}
+                />
+                <button type="submit" style={styles.mobilePrimaryBtn}>
+                  {isSignUp ? '회원가입 완료' : '로그인하기'}
+                </button>
+              </form>
+              <div style={styles.toggleAuthBox}>
+                <span>{isSignUp ? '이미 계정이 있으신가요?' : '아직 계정이 없으신가요?'}</span>
+                <button
+                  onClick={() => {
+                    setIsSignUp(!isSignUp);
+                    setAuthError('');
+                  }}
+                  style={styles.inlineBtn}
+                >
+                  {isSignUp ? '로그인' : '회원가입'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
+      const last7Days = getLast7Days();
+      const itemStats = getRepeatedStats();
+
+      return (
+        <div style={styles.phoneWrapper}>
+          <header style={styles.mobileHeader}>
+            <div>
+              <span style={styles.headerTag}>PHONE VER.</span>
+              <h1 style={styles.mobileAppTitle}>SJJ TO DO</h1>
+              <p style={styles.userGreeting}><strong>{user.name}</strong>님, 반가워요! 👋</p>
+            </div>
+            <button onClick={handleLogout} style={styles.mobileLogoutBtn}>
+              로그아웃
+            </button>
+          </header>
+
+          {/* 📅 날짜 선택 바 (추가됨) */}
+          <section style={styles.dateSelectorCard}>
+            <div style={styles.dateSelectorLeft}>
+              <span style={styles.dateLabel}>📅 조회 날짜</span>
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                style={styles.datePickerInput}
+              />
+            </div>
+            {selectedDate !== todayStr && (
+              <button onClick={() => setSelectedDate(todayStr)} style={styles.todayResetBtn}>
+                오늘로 이동
+              </button>
+            )}
+          </section>
+
+          {/* 오늘의 달성률 카드 */}
+          <section style={styles.progressCard}>
+            <div style={styles.progressTop}>
+              <span style={styles.cardTitle}>
+                {selectedDate === todayStr ? '오늘의 달성률' : `${selectedDate} 달성률`}
+              </span>
+              <span style={styles.percentText}>{progressPercent}%</span>
+            </div>
+            <div style={styles.progressTrack}>
+              <div style={{ ...styles.progressFill, width: `${progressPercent}%` }} />
+            </div>
+            <p style={styles.progressSub}>
+              {todos.length === 0 
+                ? '등록된 할 일이 없습니다.' 
+                : `${todos.length}개 중 ${completedCount}개 완료`}
+            </p>
+          </section>
+
+          {/* 📊 최근 7일 막대 그래프 */}
+          <section style={styles.chartCard}>
+            <h3 style={styles.chartTitle}>📊 최근 7일 전체 달성률</h3>
+            <div style={styles.chartFlex}>
+              {last7Days.map((item) => {
+                const val = history[item.dateKey] || 0;
+                const isSelected = item.dateKey === selectedDate;
+                return (
+                  <div key={item.dateKey} style={styles.barItem} onClick={() => setSelectedDate(item.dateKey)}>
+                    <span style={{ ...styles.barVal, color: isSelected ? '#60A5FA' : '#94A3B8' }}>{val}%</span>
+                    <div style={{ ...styles.barBg, border: isSelected ? '1px solid #60A5FA' : 'none' }}>
+                      <div
+                        style={{
+                          ...styles.barFill,
+                          height: `${val}%`,
+                          backgroundColor: isSelected ? '#60A5FA' : '#3B82F6',
+                        }}
+                      />
+                    </div>
+                    <span
+                      style={{
+                        ...styles.barDate,
+                        color: isSelected ? '#60A5FA' : '#94A3B8',
+                        fontWeight: isSelected ? 'bold' : 'normal',
+                      }}
+                    >
+                      {item.isToday ? '오늘' : item.label}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 🎯 반복 항목별 성공률 리포트 */}
+          <section style={styles.statsCard}>
+            <h3 style={styles.statsTitle}>🎯 반복 항목별 성공률 (1주 / 4주)</h3>
+            {itemStats.length === 0 ? (
+              <p style={styles.emptyStatsText}>반복 할 일을 등록하고 실천하면 성과율이 표시됩니다.</p>
+            ) : (
+              <div style={styles.statsList}>
+                {itemStats.map((item, idx) => (
+                  <div key={idx} style={styles.statsItem}>
+                    <div style={styles.statsHeader}>
+                      <span style={styles.itemName}>📌 {item.name}</span>
+                    </div>
+                    <div style={styles.statsGrid}>
+                      <div style={styles.statBox}>
+                        <span style={styles.statLabel}>최근 1주일(7일)</span>
+                        <span style={styles.statVal}>{item.rate1W}% <small style={{fontSize: '11px', color: '#94A3B8'}}>({item.count7}/7일)</small></span>
+                      </div>
+                      <div style={styles.statBox}>
+                        <span style={styles.statLabel}>최근 4주일(28일)</span>
+                        <span style={{...styles.statVal, color: '#A7F3D0'}}>{item.rate4W}% <small style={{fontSize: '11px', color: '#94A3B8'}}>({item.count28}/28일)</small></span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* 할 일 입력창 */}
+          <form onSubmit={addTodo} style={styles.inputForm}>
+            <input
+              type="text"
+              placeholder={`${selectedDate} 할 일 입력...`}
+              value={newTodo}
+              onChange={(e) => setNewTodo(e.target.value)}
+              style={styles.todoInput}
+            />
+            <button type="submit" style={styles.addBtn}>
+              추가
+            </button>
+          </form>
+
+          {/* 할 일 목록 */}
+          <div style={styles.todoList}>
+            {todos.length === 0 ? (
+              <div style={styles.emptyBox}>
+                <p style={styles.emptyTitle}>할 일이 비어있습니다 ✨</p>
+                <p style={styles.emptySub}>위 입력창에 할 일을 적고 추가해 보세요!</p>
+              </div>
+            ) : (
+              todos.map((todo) => (
+                <div
+                  key={todo.id}
+                  onClick={() => toggleTodo(todo.id)}
+                  style={{
+                    ...styles.todoCard,
+                    borderColor: todo.completed ? '#334155' : '#2563EB',
+                    opacity: todo.completed ? 0.65 : 1,
+                  }}
+                >
+                  <div style={styles.todoLeft}>
+                    <div
+                      style={{
+                        ...styles.customCheckbox,
+                        backgroundColor: todo.completed ? '#2563EB' : 'transparent',
+                        borderColor: todo.completed ? '#2563EB' : '#64748B',
+                      }}
+                    >
+                      {todo.completed && <span style={{ color: '#FFF', fontSize: '12px' }}>✓</span>}
+                    </div>
+                    <span
+                      style={{
+                        ...styles.todoText,
+                        textDecoration: todo.completed ? 'line-through' : 'none',
+                        color: todo.completed ? '#94A3B8' : '#F8FAFC',
+                      }}
+                    >
+                      {todo.text}
+                    </span>
+                  </div>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteTodo(todo.id);
+                    }}
+                    style={styles.deleteBtn}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    const styles = {
+      authContainer: {
+        display: 'flex',
+        justifyContent: 'center',
+        alignItems: 'center',
+        minHeight: '100vh',
+        padding: '20px',
+        boxSizing: 'border-box',
+      },
+      authCard: {
+        backgroundColor: '#1E293B',
+        padding: '32px 24px',
+        borderRadius: '24px',
+        width: '100%',
+        maxWidth: '380px',
+        boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.4)',
+        border: '1px solid #334155',
+        textAlign: 'center',
+      },
+      appBadge: {
+        display: 'inline-block',
+        backgroundColor: '#2563EB',
+        color: '#FFFFFF',
+        fontSize: '11px',
+        fontWeight: 'bold',
+        padding: '4px 10px',
+        borderRadius: '20px',
+        marginBottom: '12px',
+        letterSpacing: '1px',
+      },
+      appTitle: {
+        fontSize: '26px',
+        fontWeight: '900',
+        color: '#60A5FA',
+        margin: '0 0 8px 0',
+        lineHeight: '1.2',
+      },
+      authSubTitle: {
+        fontSize: '15px',
+        color: '#94A3B8',
+        margin: '0 0 24px 0',
+      },
+      form: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '12px',
+      },
+      mobileInput: {
+        padding: '16px',
+        borderRadius: '14px',
+        border: '1px solid #334155',
+        backgroundColor: '#0F172A',
+        color: '#FFFFFF',
+        fontSize: '15px',
+        outline: 'none',
+        boxSizing: 'border-box',
+        width: '100%',
+      },
+      mobilePrimaryBtn: {
+        padding: '16px',
+        backgroundColor: '#2563EB',
+        color: '#FFFFFF',
+        border: 'none',
+        borderRadius: '14px',
+        fontSize: '16px',
+        fontWeight: 'bold',
+        cursor: 'pointer',
+        marginTop: '6px',
+      },
+      errorText: {
+        color: '#F87171',
+        fontSize: '13px',
+        marginBottom: '12px',
+      },
+      toggleAuthBox: {
+        marginTop: '20px',
+        fontSize: '13px',
+        color: '#94A3B8',
+      },
+      inlineBtn: {
+        background: 'none',
+        border: 'none',
+        color: '#60A5FA',
+        fontWeight: 'bold',
+        marginLeft: '6px',
+        cursor: 'pointer',
+        fontSize: '13px',
+      },
+      phoneWrapper: {
+        maxWidth: '480px',
+        margin: '0 auto',
+        padding: '20px 16px 40px 16px',
+        boxSizing: 'border-box',
+      },
+      mobileHeader: {
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        marginBottom: '16px',
+      },
+      headerTag: {
+        fontSize: '10px',
+        fontWeight: 'bold',
+        color: '#60A5FA',
+        letterSpacing: '1px',
+      },
+      mobileAppTitle: {
+        fontSize: '22px',
+        fontWeight: '900',
+        color: '#FFFFFF',
+        margin: '2px 0 0 0',
+      },
+      userGreeting: {
+        fontSize: '13px',
+        color: '#94A3B8',
+        margin: '4px 0 0 0',
+      },
+      mobileLogoutBtn: {
+        padding: '8px 12px',
+        backgroundColor: '#334155',
+        color: '#CBD5E1',
+        border: 'none',
+        borderRadius: '10px',
+        fontSize: '12px',
+        cursor: 'pointer',
+      },
+      dateSelectorCard: {
+        backgroundColor: '#1E293B',
+        padding: '12px 16px',
+        borderRadius: '16px',
+        marginBottom: '16px',
+        border: '1px solid #334155',
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+      },
+      dateSelectorLeft: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: '10px',
+      },
+      dateLabel: {
+        fontSize: '13px',
+        fontWeight: 'bold',
+        color: '#F8FAFC',
+      },
+      datePickerInput: {
+        backgroundColor: '#0F172A',
+        color: '#60A5FA',
+        border: '1px solid #334155',
+        borderRadius: '8px',
+        padding: '6px 10px',
+        fontSize: '13px',
+        fontWeight: 'bold',
+        outline: 'none',
+        colorScheme: 'dark',
+      },
+      todayResetBtn: {
+        backgroundColor: '#2563EB',
+        color: '#FFFFFF',
+        border: 'none',
+        borderRadius: '8px',
+        padding: '6px 10px',
+        fontSize: '12px',
+        fontWeight: 'bold',
+        cursor: 'pointer',
+      },
+      progressCard: {
+        backgroundColor: '#1E293B',
+        padding: '20px',
+        borderRadius: '20px',
+        marginBottom: '16px',
+        border: '1px solid #334155',
+      },
+      progressTop: {
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: '10px',
+      },
+      cardTitle: {
+        fontSize: '15px',
+        fontWeight: 'bold',
+        color: '#F8FAFC',
+      },
+      percentText: {
+        fontSize: '22px',
+        fontWeight: '900',
+        color: '#60A5FA',
+      },
+      progressTrack: {
+        width: '100%',
+        height: '12px',
+        backgroundColor: '#0F172A',
+        borderRadius: '6px',
+        overflow: 'hidden',
+      },
+      progressFill: {
+        height: '100%',
+        backgroundColor: '#3B82F6',
+        transition: 'width 0.3s ease',
+      },
+      progressSub: {
+        fontSize: '12px',
+        color: '#94A3B8',
+        marginTop: '10px',
+        textAlign: 'right',
+        margin: '10px 0 0 0',
+      },
+      chartCard: {
+        backgroundColor: '#1E293B',
+        padding: '18px 16px',
+        borderRadius: '20px',
+        marginBottom: '16px',
+        border: '1px solid #334155',
+      },
+      chartTitle: {
+        fontSize: '14px',
+        color: '#F8FAFC',
+        margin: '0 0 14px 0',
+      },
+      chartFlex: {
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'flex-end',
+        height: '110px',
+      },
+      barItem: {
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        flex: 1,
+        cursor: 'pointer',
+      },
+      barVal: {
+        fontSize: '10px',
+        color: '#94A3B8',
+        marginBottom: '4px',
+      },
+      barBg: {
+        width: '18px',
+        height: '70px',
+        backgroundColor: '#0F172A',
+        borderRadius: '4px',
+        display: 'flex',
+        alignItems: 'flex-end',
+        overflow: 'hidden',
+      },
+      barFill: {
+        width: '100%',
+        borderRadius: '4px 4px 0 0',
+        transition: 'height 0.3s ease',
+      },
+      barDate: {
+        fontSize: '11px',
+        marginTop: '6px',
+      },
+      statsCard: {
+        backgroundColor: '#1E293B',
+        padding: '18px 16px',
+        borderRadius: '20px',
+        marginBottom: '20px',
+        border: '1px solid #334155',
+      },
+      statsTitle: {
+        fontSize: '15px',
+        color: '#F8FAFC',
+        margin: '0 0 14px 0',
+      },
+      emptyStatsText: {
+        fontSize: '12px',
+        color: '#64748B',
+        textAlign: 'center',
+        padding: '12px 0',
+        margin: 0,
+      },
+      statsList: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '12px',
+      },
+      statsItem: {
+        backgroundColor: '#0F172A',
+        padding: '12px 14px',
+        borderRadius: '14px',
+        border: '1px solid #334155',
+      },
+      statsHeader: {
+        marginBottom: '8px',
+      },
+      itemName: {
+        fontSize: '14px',
+        fontWeight: 'bold',
+        color: '#F8FAFC',
+      },
+      statsGrid: {
+        display: 'grid',
+        gridTemplateColumns: '1fr 1fr',
+        gap: '8px',
+      },
+      statBox: {
+        backgroundColor: '#1E293B',
+        padding: '8px 10px',
+        borderRadius: '10px',
+        display: 'flex',
+        flexDirection: 'column',
+      },
+      statLabel: {
+        fontSize: '10px',
+        color: '#94A3B8',
+        marginBottom: '2px',
+      },
+      statVal: {
+        fontSize: '15px',
+        fontWeight: 'bold',
+        color: '#60A5FA',
+      },
+      inputForm: {
+        display: 'flex',
+        gap: '8px',
+        marginBottom: '16px',
+      },
+      todoInput: {
+        flex: 1,
+        padding: '14px 16px',
+        borderRadius: '14px',
+        border: '1px solid #334155',
+        backgroundColor: '#1E293B',
+        color: '#FFFFFF',
+        fontSize: '15px',
+        outline: 'none',
+      },
+      addBtn: {
+        padding: '0 20px',
+        backgroundColor: '#2563EB',
+        color: '#FFFFFF',
+        border: 'none',
+        borderRadius: '14px',
+        fontWeight: 'bold',
+        fontSize: '15px',
+        cursor: 'pointer',
+      },
+      todoList: {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '10px',
+      },
+      todoCard: {
+        backgroundColor: '#1E293B',
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        padding: '16px',
+        borderRadius: '16px',
+        borderLeft: '5px solid',
+        cursor: 'pointer',
+        boxSizing: 'border-box',
+      },
+      todoLeft: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: '12px',
+        flex: 1,
+      },
+      customCheckbox: {
+        width: '20px',
+        height: '20px',
+        borderRadius: '6px',
+        border: '2px solid',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+      },
+      todoText: {
+        fontSize: '15px',
+        fontWeight: '500',
+        wordBreak: 'break-all',
+      },
+      deleteBtn: {
+        backgroundColor: 'transparent',
+        color: '#94A3B8',
+        border: 'none',
+        fontSize: '16px',
+        padding: '4px 8px',
+        cursor: 'pointer',
+        marginLeft: '8px',
+      },
+      emptyBox: {
+        textAlign: 'center',
+        padding: '36px 16px',
+        backgroundColor: '#1E293B',
+        borderRadius: '20px',
+        border: '1px dashed #334155',
+      },
+      emptyTitle: {
+        fontSize: '15px',
+        fontWeight: 'bold',
+        color: '#F8FAFC',
+        margin: '0 0 6px 0',
+      },
+      emptySub: {
+        fontSize: '12px',
+        color: '#64748B',
+        margin: 0,
+      },
+    };
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
